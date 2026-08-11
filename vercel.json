@@ -1,0 +1,5 @@
+{
+  "buildCommand": "pnpm exec vite build --config vite.vercel.config.ts",
+  "outputDirectory": "dist-vercel",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
