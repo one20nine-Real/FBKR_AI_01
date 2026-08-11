@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getMenuLikeCounts, incrementMenuLike, isSupabaseConfigured } from "../lib/supabase";
 
 type Menu = {
   name: string;
@@ -30,7 +31,8 @@ export default function Home() {
   const [category, setCategory] = useState("전체");
   const [budget, setBudget] = useState("전체");
   const [picked, setPicked] = useState<Menu | null>(menus[0]);
-  const [saved, setSaved] = useState(false);
+  const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
+  const [likedMenus, setLikedMenus] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
 
   const visibleMenus = useMemo(() => menus.filter((menu) => {
@@ -40,11 +42,29 @@ export default function Home() {
     return categoryMatch && budgetMatch;
   }), [category, budget]);
 
+  useEffect(() => {
+    getMenuLikeCounts(menus.map((menu) => menu.name)).then(setLikeCounts).catch(() => undefined);
+  }, []);
+
+  async function handleLike(menuName: string) {
+    const previous = likeCounts[menuName] ?? 0;
+    setLikeCounts((current) => ({ ...current, [menuName]: previous + 1 }));
+    setLikedMenus((current) => ({ ...current, [menuName]: true }));
+    try {
+      const savedCount = await incrementMenuLike(menuName);
+      setLikeCounts((current) => ({ ...current, [menuName]: savedCount }));
+    } catch {
+      setLikeCounts((current) => ({ ...current, [menuName]: previous }));
+      setLikedMenus((current) => ({ ...current, [menuName]: false }));
+      setNotice(isSupabaseConfigured ? "좋아요 저장에 실패했어요." : "Supabase 환경 변수를 먼저 설정해 주세요.");
+      window.setTimeout(() => setNotice(""), 2600);
+    }
+  }
+
   function pickMenu() {
     const pool = visibleMenus.length ? visibleMenus : menus;
     const next = pool[Math.floor(Math.random() * pool.length)];
     setPicked(next);
-    setSaved(false);
     setNotice("오늘의 메뉴를 골라봤어요!");
     window.setTimeout(() => setNotice(""), 2200);
   }
@@ -65,8 +85,8 @@ export default function Home() {
         <div className="section-head"><div><p className="eyebrow">CURATED FOR YOU</p><h2>오늘의 추천 메뉴</h2></div><button className="text-button" onClick={pickMenu}>다시 뽑기 ↗</button></div>
         <div className="filter-row"><span className="filter-label">오늘은</span><div className="pills">{categories.map((item) => <button key={item} className={category === item ? "pill active" : "pill"} onClick={() => setCategory(item)}>{item}</button>)}</div><select value={budget} onChange={(e) => setBudget(e.target.value)} aria-label="예산 선택"><option>전체</option><option>1만원 이하</option><option>1만원 초과</option></select></div>
 
-        {picked && <article className={`featured ${picked.color}`}><div className="featured-art"><div className="food-emoji">{picked.emoji}</div><span className="floating-label">TODAY&apos;S PICK</span><span className="mini-star">✦</span></div><div className="featured-info"><div className="card-top"><span className="category-label">{picked.category}</span><span className="rating">★ {picked.rating}</span></div><h3>{picked.name}</h3><p>{picked.description}</p><div className="meta"><span>⌖ 회사에서 {picked.distance}</span><span>◷ 준비 {picked.time}</span><span>₩ {picked.price.replace("₩", "")}</span></div><div className="card-actions"><button className="primary" onClick={() => setNotice("지도를 열 준비 중이에요!")}>메뉴 보러가기 <span>→</span></button><button className={saved ? "save saved" : "save"} onClick={() => setSaved(!saved)} aria-label="메뉴 저장">{saved ? "♥" : "♡"}</button></div></div></article>}
-        <div className="mini-grid">{visibleMenus.filter((menu) => menu.name !== picked?.name).slice(0, 3).map((menu) => <button className="mini-card" key={menu.name} onClick={() => setPicked(menu)}><span className={`mini-art ${menu.color}`}>{menu.emoji}</span><span className="mini-copy"><strong>{menu.name}</strong><small>{menu.category} · ★ {menu.rating}</small></span><span className="chevron">›</span></button>)}</div>
+        {picked && <article className={`featured ${picked.color}`}><div className="featured-art"><div className="food-emoji">{picked.emoji}</div><span className="floating-label">TODAY&apos;S PICK</span><span className="mini-star">✦</span></div><div className="featured-info"><div className="card-top"><span className="category-label">{picked.category}</span><span className="rating">★ {picked.rating}</span></div><h3>{picked.name}</h3><p>{picked.description}</p><div className="meta"><span>⌖ 회사에서 {picked.distance}</span><span>◷ 준비 {picked.time}</span><span>₩ {picked.price.replace("₩", "")}</span></div><div className="card-actions"><button className="primary" onClick={() => setNotice("지도를 열 준비 중이에요!")}>메뉴 보러가기 <span>→</span></button><button className={likedMenus[picked.name] ? "save saved" : "save"} onClick={() => handleLike(picked.name)} aria-label={`${picked.name} 좋아요`}>{likedMenus[picked.name] ? "♥" : "♡"}<small>{likeCounts[picked.name] ?? 0}</small></button></div></div></article>}
+        <div className="mini-grid">{visibleMenus.filter((menu) => menu.name !== picked?.name).slice(0, 3).map((menu) => <div className="mini-card" key={menu.name} onClick={() => setPicked(menu)} role="button" tabIndex={0} onKeyDown={(event) => event.key === "Enter" && setPicked(menu)}><span className={`mini-art ${menu.color}`}>{menu.emoji}</span><span className="mini-copy"><strong>{menu.name}</strong><small>{menu.category} · ★ {menu.rating}</small></span><button className={likedMenus[menu.name] ? "mini-like liked" : "mini-like"} onClick={(event) => { event.stopPropagation(); handleLike(menu.name); }} aria-label={`${menu.name} 좋아요`}>♥ {likeCounts[menu.name] ?? 0}</button><span className="chevron">›</span></div>)}</div>
         {!visibleMenus.length && <p className="empty">조건에 맞는 메뉴가 없어요. 다른 취향으로 다시 골라볼까요?</p>}
       </section>
 
